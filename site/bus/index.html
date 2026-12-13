@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f172a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Morning Bus · 위례송파더센트레</title>
+<style>
+  :root {
+    --bg: #0f172a; --card: #1e293b; --text: #f1f5f9; --muted: #94a3b8;
+    --line: #334155; --blue: #3b82f6; --green: #22c55e; --amber: #f59e0b; --red: #ef4444;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", sans-serif; }
+  body { padding: max(16px, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom)); min-height: 100vh; }
+  header { margin-bottom: 14px; }
+  h1 { font-size: 1.15rem; margin: 0 0 4px; }
+  .sub { color: var(--muted); font-size: .85rem; }
+  .status { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+  .chip { font-size: .75rem; padding: 4px 10px; border-radius: 999px; background: var(--card); border: 1px solid var(--line); color: var(--muted); }
+  .chip.on { color: var(--green); border-color: var(--green); }
+  .chip.err { color: var(--red); border-color: var(--red); }
+
+  .card { background: var(--card); border: 2px solid var(--line); border-radius: 18px; padding: 18px; margin-bottom: 14px; transition: background .3s, border-color .3s; }
+  .card.warn { border-color: var(--amber); }
+  .card.alert { background: #7f1d1d; border-color: var(--red); animation: pulse 1.2s ease-in-out infinite; }
+  @keyframes pulse { 0%,100% { box-shadow: 0 0 0 0 rgba(239,68,68,.6); } 50% { box-shadow: 0 0 0 10px rgba(239,68,68,0); } }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .route { font-size: 2rem; font-weight: 800; letter-spacing: -.5px; }
+  .badge { font-size: .75rem; font-weight: 700; padding: 3px 8px; border-radius: 6px; margin-left: 8px; vertical-align: middle; }
+  .badge.trunk { background: var(--blue); }
+  .badge.branch { background: var(--green); color: #052e16; }
+  .eta { font-size: 2.4rem; font-weight: 800; font-variant-numeric: tabular-nums; text-align: right; }
+  .eta small { font-size: 1rem; font-weight: 600; color: var(--muted); }
+  .card.alert .eta small { color: #fecaca; }
+  .loc { margin-top: 10px; font-size: 1.05rem; }
+  .loc b { font-weight: 700; }
+  .meta { margin-top: 6px; color: var(--muted); font-size: .85rem; }
+  .card.alert .meta { color: #fecaca; }
+  .next { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--line); color: var(--muted); font-size: .85rem; }
+
+  .btns { display: flex; gap: 8px; margin-top: 6px; }
+  button { font: inherit; border: 0; border-radius: 12px; padding: 12px 14px; background: var(--card); color: var(--text); border: 1px solid var(--line); flex: 1; }
+  button:active { transform: scale(.98); }
+  .log { margin-top: 14px; font-size: .8rem; color: var(--muted); max-height: 160px; overflow: auto; white-space: pre-wrap; }
+
+  #overlay { position: fixed; inset: 0; background: rgba(2,6,23,.94); display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 24px; text-align: center; z-index: 10; }
+  #overlay h2 { margin: 0 0 8px; }
+  #overlay p { color: var(--muted); margin: 0 0 22px; line-height: 1.5; }
+  #startBtn { background: var(--blue); border: 0; font-size: 1.2rem; font-weight: 700; padding: 18px 28px; border-radius: 16px; flex: none; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+
+<div id="overlay">
+  <h2>🚌 Morning Bus</h2>
+  <p>위례송파더센트레.송파푸르지오 (24441)<br>231번 · 3313번 도착 음성 알림<br>매일 06:00~06:30 · 1분 간격 확인<br><br>모바일 브라우저 정책상 음성 재생과<br>화면 꺼짐 방지를 위해 한 번 눌러 주세요.</p>
+  <button id="startBtn">알림 시작</button>
+</div>
+
+<header>
+  <h1>위례송파더센트레.송파푸르지오</h1>
+  <div class="sub">정류장 번호 24441 · 매일 06:00~06:30 1분 간격 확인</div>
+  <div class="status">
+    <span class="chip" id="chipNet">대기</span>
+    <span class="chip" id="chipWake">화면유지 꺼짐</span>
+    <span class="chip" id="chipVoice">음성 꺼짐</span>
+    <span class="chip" id="chipTime">--:--:--</span>
+    <span class="chip" id="chipMode">대기</span>
+  </div>
+</header>
+
+<main id="cards"></main>
+
+<div class="btns">
+  <button id="testBtn">🔊 음성 테스트</button>
+  <button id="muteBtn">🔇 음소거</button>
+  <button id="refreshBtn">↻ 새로고침</button>
+</div>
+<div class="btns">
+  <button id="testModeBtn">🧪 지금 테스트 (30분간 시간 무시)</button>
+</div>
+
+<div class="log" id="log"></div>
+
+<script>
+/* ==================== 설정 ==================== */
+// ▼▼▼ Google Apps Script 웹 앱 배포 URL(.../exec)을 여기에 붙여넣으세요 ▼▼▼
+const GAS_URL = 'PASTE_YOUR_GAS_WEB_APP_URL_HERE';
+// ▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲
+
+const ARS_ID = '24441';
+const ROUTES = [
+  { no: '231',  type: '일반', cls: 'trunk' },
+  { no: '3313', type: '지선', cls: 'branch' }
+];
+const POLL_MS = 60000;                 // 1분 간격
+const WINDOW_START = 6 * 60;          // 06:00 (한국시간, 분 단위)
+const WINDOW_END   = 6 * 60 + 30;     // 06:30
+const TEST_MS = 30 * 60 * 1000;       // 테스트 모드 유지 시간
+const THRESHOLDS = [ // 작은 값(더 급한 것)부터
+  { min: 5, msg: (r, loc) => `${r}번 버스, 현재 ${loc} 부근, 5분 전입니다. 지금 출발하세요!` },
+  { min: 7, msg: (r, loc) => `${r}번 버스, 현재 ${loc} 부근, 약 7분 전입니다.` },
+  { min: 9, msg: (r, loc) => `${r}번 버스, 현재 ${loc} 부근, 약 9분 전입니다. 준비하세요.` }
+];
+
+/* ==================== 상태 ==================== */
+let latest = null;          // 마지막 응답
+let fetchedAt = 0;          // 응답 수신 시각(ms)
+let pollTimer = null;
+let started = false;
+let testUntil = 0;
+let wakeLock = null;
+let muted = localStorage.getItem('mb_muted') === '1';
+let koVoice = null;
+// 차량별 안내 이력: { "<노선>|<vehId>": { t: [9,7,5 중 안내된 값], seen: ms } }
+let announced = JSON.parse(localStorage.getItem('mb_announced') || '{}');
+
+const $ = (id) => document.getElementById(id);
+const gasUrl = () => {
+  const q = new URLSearchParams(location.search).get('gas');
+  if (q) localStorage.setItem('mb_gas', q);
+  return (GAS_URL.indexOf('PASTE_') === 0 ? localStorage.getItem('mb_gas') : GAS_URL) || '';
+};
+
+function log(msg) {
+  const t = new Date().toLocaleTimeString('ko-KR', { hour12: false });
+  const el = $('log');
+  el.textContent = `[${t}] ${msg}\n` + el.textContent.split('\n').slice(0, 30).join('\n');
+}
+
+/* ==================== 음성 (TTS) ==================== */
+function pickVoice() {
+  const vs = speechSynthesis.getVoices();
+  koVoice = vs.find(v => v.lang === 'ko-KR' && /google|yuna|heami|sunhi/i.test(v.name))
+         || vs.find(v => (v.lang || '').replace('_', '-').startsWith('ko')) || null;
+}
+if ('speechSynthesis' in window) {
+  pickVoice();
+  speechSynthesis.onvoiceschanged = pickVoice;
+}
+
+function speak(text) {
+  log('🔊 ' + text);
+  if (muted || !('speechSynthesis' in window)) return;
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = 'ko-KR';
+  if (koVoice) u.voice = koVoice;
+  u.rate = 1.0; u.pitch = 1.0; u.volume = 1.0;
+  speechSynthesis.resume();
+  speechSynthesis.speak(u);
+}
+
+/* ==================== 화면 꺼짐 방지 ==================== */
+async function requestWakeLock() {
+  if (!('wakeLock' in navigator)) { setChip('chipWake', '화면유지 미지원', 'err'); return; }
+  try {
+    wakeLock = await navigator.wakeLock.request('screen');
+    setChip('chipWake', '화면유지 켜짐', 'on');
+    wakeLock.addEventListener('release', () => setChip('chipWake', '화면유지 해제됨', ''));
+  } catch (e) {
+    setChip('chipWake', '화면유지 실패', 'err');
+    log('Wake Lock 실패: ' + e.message);
+  }
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && started) {
+    requestWakeLock();
+    if (isActive()) poll();
+  }
+});
+
+/* ==================== 데이터 ==================== */
+async function poll() {
+  const url = gasUrl();
+  if (!url) { setChip('chipNet', 'GAS URL 미설정', 'err'); return; }
+  try {
+    const res = await fetch(`${url}?arsId=${ARS_ID}&routes=${ROUTES.map(r => r.no).join(',')}&_=${Date.now()}`, { cache: 'no-store' });
+    const data = await res.json();
+    if (!data.ok) throw new Error(data.error || '알 수 없는 오류');
+    latest = data;
+    fetchedAt = Date.now();
+    setChip('chipNet', '정상 수신', 'on');
+    render();
+    checkAlerts();
+  } catch (e) {
+    setChip('chipNet', '수신 오류', 'err');
+    log('조회 실패: ' + e.message);
+  }
+}
+
+function remainingSec(v) {
+  if (!v || v.traTime == null || !v.vehId) return null;
+  return Math.max(0, v.traTime - Math.floor((Date.now() - fetchedAt) / 1000));
+}
+
+function stopsAway(bus, v) {
+  const m = /\[(\d+)번째 전\]/.exec(v.arrmsg || '');
+  if (m) return parseInt(m[1], 10);
+  if (bus.staOrd != null && v.sectOrd != null && bus.staOrd >= v.sectOrd) return bus.staOrd - v.sectOrd;
+  return null;
+}
+
+function noBusMsg(v) {
+  const s = (v && v.arrmsg) || '';
+  if (!s) return '정보 없음';
+  return s;
+}
+
+/* ==================== 알림 판정 ==================== */
+function checkAlerts() {
+  if (!latest) return;
+  const now = Date.now();
+  for (const bus of latest.buses) {
+    for (const v of [bus.first, bus.second]) {
+      const sec = remainingSec(v);
+      if (sec == null || sec <= 20) continue;
+      const min = sec / 60;
+      const hit = THRESHOLDS.find(t => min <= t.min); // 가장 급한 해당 구간
+      if (!hit) continue;
+      const key = `${bus.rtNm}|${v.vehId}`;
+      const rec = announced[key] || { t: [], seen: now };
+      rec.seen = now;
+      if (!rec.t.includes(hit.min)) {
+        // 이미 지난(더 큰) 구간도 안내된 것으로 처리 → 같은 차량 중복 방지
+        THRESHOLDS.filter(t => t.min >= hit.min).forEach(t => { if (!rec.t.includes(t.min)) rec.t.push(t.min); });
+        speak(hit.msg(bus.rtNm, v.stationNm || '알 수 없는 위치'));
+      }
+      announced[key] = rec;
+    }
+  }
+  // 1시간 이상 안 보인 차량 기록 정리
+  for (const k in announced) if (now - announced[k].seen > 3600e3) delete announced[k];
+  localStorage.setItem('mb_announced', JSON.stringify(announced));
+}
+
+/* ==================== 렌더링 ==================== */
+function fmt(sec) {
+  const m = Math.floor(sec / 60), s = sec % 60;
+  return `${m}<small>분</small> ${String(s).padStart(2, '0')}<small>초</small>`;
+}
+
+function render() {
+  const wrap = $('cards');
+  wrap.innerHTML = '';
+  for (const r of ROUTES) {
+    const bus = latest && latest.buses.find(b => b.rtNm === r.no);
+    const card = document.createElement('section');
+    card.className = 'card';
+    let etaHtml = '<small>정보 없음</small>', locHtml = '', metaHtml = '', nextHtml = '';
+
+    if (bus) {
+      const v = bus.first, sec = remainingSec(v);
+      if (sec != null) {
+        const st = stopsAway(bus, v);
+        etaHtml = sec <= 30 ? '<small>곧 도착</small>' : fmt(sec);
+        locHtml = `📍 현재 <b>${esc(v.stationNm || '-')}</b> 부근${st != null ? ` · <b>${st}정류장 전</b>` : ''}`;
+        metaHtml = `${esc(v.plainNo || '')}${v.isLast === '1' ? ' · 막차' : ''} · ${esc(v.arrmsg)}`;
+        if (sec <= 5 * 60) card.classList.add('alert');
+        else if (sec <= 9 * 60) card.classList.add('warn');
+      } else {
+        etaHtml = `<small>${esc(noBusMsg(v))}</small>`;
+      }
+      const v2 = bus.second, sec2 = remainingSec(v2);
+      if (sec2 != null) {
+        const st2 = stopsAway(bus, v2);
+        nextHtml = `다음 차: ${Math.ceil(sec2 / 60)}분 후 · ${esc(v2.stationNm || '-')}${st2 != null ? ` (${st2}정류장 전)` : ''}`;
+      } else if (v2 && v2.arrmsg) {
+        nextHtml = `다음 차: ${esc(v2.arrmsg)}`;
+      }
+    }
+
+    card.innerHTML = `
+      <div class="row">
+        <div class="route">${r.no}<span class="badge ${r.cls}">${r.type}</span></div>
+        <div class="eta">${etaHtml}</div>
+      </div>
+      ${locHtml ? `<div class="loc">${locHtml}</div>` : ''}
+      ${metaHtml ? `<div class="meta">${metaHtml}</div>` : ''}
+      ${nextHtml ? `<div class="next">${nextHtml}</div>` : ''}`;
+    wrap.appendChild(card);
+  }
+}
+
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+function setChip(id, text, cls) { const el = $(id); el.textContent = text; el.className = 'chip' + (cls ? ' ' + cls : ''); }
+
+/* ==================== 시작 ==================== */
+function updateVoiceChip() { setChip('chipVoice', muted ? '음소거' : '음성 켜짐', muted ? 'err' : 'on'); $('muteBtn').textContent = muted ? '🔈 음성 켜기' : '🔇 음소거'; }
+
+$('startBtn').addEventListener('click', async () => {
+  $('overlay').classList.add('hidden');
+  // 모바일 TTS 잠금 해제용 (사용자 제스처 내 1회 발화)
+  if ('speechSynthesis' in window) {
+    const u = new SpeechSynthesisUtterance('버스 알림을 시작합니다.');
+    u.lang = 'ko-KR'; if (koVoice) u.voice = koVoice;
+    if (!muted) speechSynthesis.speak(u);
+  }
+  updateVoiceChip();
+  await requestWakeLock();
+  started = true;
+  if (new URLSearchParams(location.search).has('test')) startTest();
+  schedule();
+});
+
+/* ==================== 운행 시간대 스케줄 (한국시간 06:00~06:30) ==================== */
+function kstMinutes() {
+  const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(new Date());
+  const h = +parts.find(p => p.type === 'hour').value % 24, m = +parts.find(p => p.type === 'minute').value;
+  return h * 60 + m;
+}
+function inWindow() { const m = kstMinutes(); return m >= WINDOW_START && m < WINDOW_END; }
+function isActive() { return inWindow() || Date.now() < testUntil; }
+
+function schedule() {
+  if (!started) return;
+  const active = isActive();
+  if (active && !pollTimer) {
+    log(Date.now() < testUntil && !inWindow() ? '🧪 테스트 모드: 1분 간격 조회 시작' : '⏰ 06:00 운행 확인 시작 (1분 간격)');
+    poll();
+    pollTimer = setInterval(poll, POLL_MS);
+  } else if (!active && pollTimer) {
+    clearInterval(pollTimer); pollTimer = null;
+    latest = null; render();
+    setChip('chipNet', '대기', '');
+    log('⏸ 확인 시간 종료 — 다음 06:00 까지 대기');
+  }
+  if (Date.now() < testUntil && !inWindow()) {
+    setChip('chipMode', `🧪 테스트 ${Math.ceil((testUntil - Date.now()) / 60000)}분 남음`, 'on');
+  } else if (inWindow()) {
+    setChip('chipMode', '운행 확인 중', 'on');
+  } else {
+    setChip('chipMode', '06:00 대기 중', '');
+  }
+}
+
+function startTest() {
+  testUntil = Date.now() + TEST_MS;
+  $('testModeBtn').textContent = '⏹ 테스트 종료';
+  if (pollTimer) poll();
+  schedule();
+}
+function stopTest() {
+  testUntil = 0;
+  $('testModeBtn').textContent = '🧪 지금 테스트 (30분간 시간 무시)';
+  schedule();
+}
+$('testModeBtn').addEventListener('click', () => {
+  if (!started) $('startBtn').click();
+  Date.now() < testUntil ? stopTest() : startTest();
+});
+
+$('testBtn').addEventListener('click', () => {
+  const was = muted; muted = false;
+  speak('231번 버스, 현재 테스트 정류장 부근, 5분 전입니다. 지금 출발하세요!');
+  muted = was;
+});
+$('muteBtn').addEventListener('click', () => {
+  muted = !muted; localStorage.setItem('mb_muted', muted ? '1' : '0');
+  if (muted) speechSynthesis.cancel();
+  updateVoiceChip();
+});
+$('refreshBtn').addEventListener('click', poll);
+
+// 1초마다 남은 시간 카운트다운 & 시계 갱신
+setInterval(() => {
+  $('chipTime').textContent = new Date().toLocaleTimeString('ko-KR', { hour12: false });
+  schedule();
+  if (latest) { render(); checkAlerts(); }
+}, 1000);
+
+render();
+if (!pollTimer && !started) setChip('chipMode', '시작 전', '');
+if (!gasUrl()) log('index.html 의 GAS_URL 을 설정하거나 주소 뒤에 ?gas=<웹앱URL> 을 붙여 접속하세요.');
+</script>
+</body>
+</html>
